@@ -210,7 +210,37 @@ assert_bounded "3.7 returned within the bound" "$T0" "$T1" 2
 # The owner must be seen as alive by BOTH liveness tests the script uses:
 # kill -0 alone is not proof of death (EPERM on another user's live process).
 if kill -0 "$LIVE" 2>/dev/null; then pass "3.7 live owner detected by kill -0"; else fail "3.7 live owner detected by kill -0"; fi
-if [ -n "$(ps -p "$LIVE" -o pid= 2>/dev/null)" ]; then pass "3.7 live owner detected by ps -p"; else fail "3.7 live owner detected by ps -p"; fi
+# Force the live PID down the fallback using the real host ps.
+PID_ALIVE_FN="$TMP/pid-alive.sh"
+sed -n '/^pid_alive() {/,/^}/p' "$SCRIPT" > "$PID_ALIVE_FN"
+if (
+  . "$PID_ALIVE_FN"
+  kill() { return 1; }
+  pid_alive "$LIVE"
+); then
+  pass "3.7 live owner detected by ps -p alone"
+else
+  fail "3.7 live owner detected by ps -p alone"
+fi
+
+# Model Git Bash on every host: -p works but -o is rejected.
+msys_liveness() (
+  . "$PID_ALIVE_FN"
+  kill() { return 1; }
+  ps() {
+    [ "$#" -eq 2 ] && [ "$1" = "-p" ] && [ "$2" = "12345" ] || return 1
+    printf '      PID    PPID    PGID   WINPID TTY  UID  STIME COMMAND\n'
+    if [ "$MSYS_LIVE" = "yes" ]; then
+      printf 'S   12345       1   12345    34567   0  100  12:00 /usr/bin/sh\n'
+    fi
+  }
+  MSYS_LIVE="$1"
+  pid_alive 12345
+)
+msys_liveness yes
+assert_eq "3.7 MSYS ps process row keeps the owner alive" 0 "$?"
+msys_liveness no
+assert_eq "3.7 MSYS ps header alone does not indicate a live owner" 1 "$?"
 assert_eq "3.7 nothing written" "$SHA_LIVE" "$(sha_of "$TARGET")"
 if [ -d "$TARGET.lock" ]; then pass "3.7 live owner's lock left in place"; else fail "3.7 live owner's lock left in place"; fi
 LIVE_RECEIPT=$(ls -1t "$RECEIPTS"/crew-append-receipt-*.md 2>/dev/null | head -1)

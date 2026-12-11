@@ -184,8 +184,8 @@ finally:
 pid_alive() {
   [ -n "${1:-}" ] || return 1
   kill -0 "$1" 2>/dev/null && return 0
-  [ -n "$(ps -p "$1" -o pid= 2>/dev/null)" ] && return 0
-  return 1
+  # Git Bash supports -p but not -o. Require a process row, not just a header.
+  ps -p "$1" 2>/dev/null | awk 'NR > 1 && NF { found = 1 } END { exit !found }'
 }
 
 fsync_dir() {
